@@ -45,3 +45,18 @@ Export gần như giữ nguyên chất lượng: f16 và Q8_0 mất 1/30 task, Q
 - Base được thử zero và few (4 ví dụ); chưa thử many-shot (`--many`), nên baseline có thể còn mạnh hơn một chút.
 - Train trên T4 bằng fp16, đánh giá HF bằng fp32, còn GGUF chạy trên llama.cpp: khác backend và cách đếm token nên số token/call giữa HF (1055) và GGUF (1032) không so trực tiếp được.
 - Không làm micro-sweep r × lr nên không biết config mặc định có tối ưu hay không.
+- Hai thí nghiệm bonus ở §6 chỉ chạy 20 task dev mỗi contract, một seed: mỗi task lệch 0.05 pass^k, nên chênh lệch 1–2 task giữa các adapter chỉ là gợi ý.
+
+## 6 · Bonus
+Đã làm ba thí nghiệm thêm: `--no-template-kwargs` (kết quả ở §4, `results/bonus-no-template/`), train cả hai contract (`results/bonus-both-contracts/`), và `q_proj,v_proj` với số tham số tương đương (`results/bonus-qv-r70/`). Hai thí nghiệm sau chạy bước 3 với `--limit 20`, k = 3, nhãn `live`; base được chạy lại trên cùng 20 task ID. Số của adapter chính trên 20 task này được tính từ `per_task` trong `results/adapted-tool-zero.json` (20 task bonus là 20 task đầu của dev chính; base few-shot ra 0.35 ở cả hai lượt chạy).
+
+| adapter (20 task dev / contract) | target · r · α | tham số train | rows | train | tool pass^k | SQL pass^k (format) |
+|---|---|---|---|---|---|---|
+| base, prompt tốt nhất (few) | — | — | — | — | 0.35 | 0.20 (0.63) |
+| chính: chỉ tool | all-linear · 16 · 32 | 10,092,544 | 1040 | 11.4 phút | 1.00 | 0.20 |
+| bonus: tool + sql | all-linear · 16 · 32 | 10,092,544 | 1407 | 13.9 phút | 0.95 | 0.80 (1.00) |
+| bonus: chỉ tool, attention | q_proj,v_proj · 70 · 140 | 10,035,200 | 1040 | 9.0 phút | 0.90 | 0.25 (1.00) |
+
+**Train cả hai contract.** SQL tăng từ 0.20 lên 0.80 (tokens / solved 1682 → 610), tool giữ ở 0.95. Trường `regression` trong `compare.json` của thí nghiệm này ghi delta +0.60, nhưng đó không còn là regression: SQL đã được train nên con số này đo mức học trên chính phân phối train. Khi train cả hai contract, LogiX không còn contract nào chưa train, nên regression phải đo bằng thứ khác: (a) so contract tool giữa adapter chỉ-tool và adapter tool + sql để xem hai task có cản nhau không: 1.00 → 0.95, tức 1/20 task, trong mức nhiễu; (b) một benchmark ngoài phân phối (kiến thức chung, hội thoại thường) để xem model có quên năng lực gốc không. Tôi đã đo (a), chưa đo (b).
+
+**q_proj,v_proj so với all-linear.** Để số tham số tương đương, mỗi đơn vị rank trên q và v cho (1024 + 2048 + 1024 + 1024) × 28 = 143,360 tham số, nên r = 70 cho 10,035,200 tham số (all-linear r = 16 là 10,092,544); α = 140 để giữ α/r = 2. Với cùng ngân sách, LoRA chỉ trên attention kém hơn: 0.90 so với 1.00 trên tool; lỗi là thiếu bước nhắn khách (3 lượt) và một lần `assign_vehicle` trước `get_shipment` (vi phạm luật 1). Kết quả cùng hướng với "LoRA Without Regret" (đặt LoRA cả ở MLP tốt hơn chỉ ở attention khi cùng số tham số), nhưng chênh lệch chỉ 2/20 task với một seed nên tôi coi đây là gợi ý, không phải kết luận.
