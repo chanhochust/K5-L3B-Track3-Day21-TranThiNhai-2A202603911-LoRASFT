@@ -1,4 +1,3 @@
-<!-- auto --> (bước 1 tự sinh file này; viết phần nhận xét của bạn ở cuối rồi xoá dòng auto)
 # Mask audit · A-0002 · decision 3/4
 
 Người dùng: Lo lx-0260 bi tre, doi sang xe khac phu hop giup toi.
@@ -41,4 +40,7 @@ Người dùng: Lo lx-0260 bi tre, doi sang xe khac phu hop giup toi.
 
 ## Nhận xét của bạn
 
-<!-- 3–5 câu: phần nào bị loại, vì sao tool result không được tính loss, điều gì xảy ra nếu dùng mode "everything". -->
+Ở mode `decision`, chỉ 37/1194 token (3.1%) mang loss: đúng một khối `<tool_call>` gọi `assign_vehicle` cùng token dừng `<|im_end|>`. Toàn bộ system prompt (luật + schema tool), câu hỏi của người dùng, hai lượt gọi tool trước đó và cả hai `<tool_response>` đều nằm trong phần xám, tức là model đọc chúng làm ngữ cảnh nhưng không bị chấm.
+Tool result không được tính loss vì đó là dữ liệu do thế giới (database) trả về chứ không phải thứ model phải viết; nếu train lên nó, model học cách tự bịa observation (ví dụ tự viết ra danh sách xe rảnh) thay vì gọi tool và chờ kết quả thật.
+Nếu dùng mode `everything` thì 1194/1194 token (100%) mang loss, gồm cả `<tool_response>`: hơn 96% gradient sẽ dồn vào việc chép lại prompt và luật vốn đã có sẵn lúc inference, tín hiệu của quyết định thật bị pha loãng, và model bị dạy đoán trước output của tool. Mode `all-assistant` (106 token) nằm giữa: nó tính cả các lượt gọi tool trước, nhưng các lượt đó đã có row riêng nên bị học lặp lại.
+Kiểm tra prefix cho `True` ở row này, còn khi render cả trajectory một lần chỉ 1/4 lượt có prompt là prefix: template của Qwen3 bỏ khối `<think></think>` ở các lượt assistant cũ, nên lab phải tách mỗi quyết định thành một row để text train khớp đúng với prompt lúc inference.
